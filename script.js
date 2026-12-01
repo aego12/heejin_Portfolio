@@ -1,6 +1,5 @@
 const menuButton = document.querySelector('.menu-toggle')
 const navigation = document.querySelector('.primary-nav')
-const gridButton = document.querySelector('.grid-toggle')
 const progress = document.querySelector('.scroll-progress')
 
 if (menuButton && navigation) {
@@ -25,11 +24,6 @@ if (menuButton && navigation) {
 
 const year = document.querySelector('[data-year]')
 if (year) year.textContent = String(new Date().getFullYear())
-
-gridButton?.addEventListener('click', () => {
-  const isVisible = document.body.classList.toggle('show-grid')
-  gridButton.setAttribute('aria-pressed', String(isVisible))
-})
 
 const observer = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {
@@ -202,10 +196,19 @@ const stories = [...document.querySelectorAll('.horizontal-story')].map((story) 
 })
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const skillScroll = document.querySelector('[data-skill-scroll]')
-const skillPin = skillScroll?.querySelector('.skill-pin')
 const skillArtwork = skillScroll?.querySelector('.skill-artwork')
 const skillFrame = skillScroll?.querySelector('.skill-artwork-frame')
 const skillContent = skillScroll?.querySelector('.skill-artwork-content')
+skillArtwork?.addEventListener('click', () => {
+  skillFrame?.classList.toggle('is-paused')
+})
+const skillRepeat = skillContent?.cloneNode(true)
+if (skillRepeat && skillFrame) {
+  skillRepeat.classList.add('skill-artwork-repeat')
+  skillRepeat.setAttribute('aria-hidden', 'true')
+  skillRepeat.inert = true
+  skillFrame.append(skillRepeat)
+}
 let frame = 0
 
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value))
@@ -268,6 +271,21 @@ const setStoryFill = (panels, phase) => {
       panel.querySelectorAll('.title-square').forEach(square => {
         square.dataset.number = String(imageNumber)
       })
+    }
+    if (panel.matches('#ux-planning .planning-combined') && (window.innerWidth < 1200 || reduceMotion.matches)) {
+      const groups = [...panel.querySelectorAll('.planning-image-group')]
+      panel.querySelectorAll('.planning-copies > [data-planning-step]').forEach((copy, step) => {
+        const group = groups[step]
+        if (!group) return
+        const threshold = window.innerHeight * .4
+        const distance = threshold - group.getBoundingClientRect().top
+        const fill = reduceMotion.matches ? 1 : clamp(distance / Math.max(1, Math.min(96, group.offsetHeight / 3)))
+        copy.querySelectorAll('.story-fill').forEach(element => setFillProgress(element, fill))
+        copy.querySelectorAll('.title-square').forEach(square => {
+          square.style.setProperty('--square-rotation', `${fill * 90}deg`)
+        })
+      })
+      return
     }
     if (panel.matches('.planning-combined') && window.innerWidth >= 1200 && !reduceMotion.matches) {
       const rail = panel.querySelector('.planning-rail')
@@ -497,21 +515,35 @@ const updateStorySize = () => {
 
 const updateSkillSize = () => {
   if (!skillScroll || !skillArtwork || !skillFrame || !skillContent) return
-  const scale = Math.min(1, window.innerWidth / 1920)
+  const baseScale = Math.min(1, window.innerWidth / 1920)
+  const scale = baseScale * (window.matchMedia('(max-width: 767px)').matches ? 2.2 : 1)
   skillFrame.style.setProperty('--skill-scale', String(scale))
-  skillFrame.style.setProperty('--skill-x', '0px')
   skillScroll.style.setProperty('--skill-frame-height', `${615 * scale}px`)
   skillScroll.style.setProperty('--skill-artwork-inset', `${16 * scale}px`)
-  const contentRight = skillContent.getBoundingClientRect().right
-  const artworkRight = skillArtwork.getBoundingClientRect().right
-  const travel = Math.max(0, contentRight - artworkRight)
-  const scrollLength = reduceMotion.matches ? 0 : travel
-  skillScroll.style.setProperty('--skill-scroll-length', `${scrollLength}px`)
-  skillScroll.dataset.travel = String(travel)
+  const repeatDistance = skillContent.offsetWidth + 16
+  const travel = repeatDistance * scale
+  const previousTravel = Math.max(0, (skillContent.offsetLeft + skillContent.offsetWidth) * scale - skillArtwork.clientWidth)
+  const speed = previousTravel > 0 ? previousTravel / Math.max(8, previousTravel / 45) * 1.8 : 81
+  skillFrame.style.setProperty('--skill-repeat-offset', `${repeatDistance}px`)
+  skillFrame.style.setProperty('--skill-travel', `${-travel}px`)
+  skillFrame.style.setProperty('--skill-duration', `${travel / speed}s`)
 }
+
+const mobileCapabilityObjects = [...document.querySelectorAll('.capability-object')]
+const mobileCapabilityMotion = window.matchMedia('(max-width: 767px) and (prefers-reduced-motion: no-preference)')
 
 const renderScroll = () => {
   frame = 0
+  mobileCapabilityObjects.forEach(object => {
+    if (!mobileCapabilityMotion.matches) {
+      object.style.rotate = ''
+      return
+    }
+    const card = object.closest('article').getBoundingClientRect()
+    const start = window.innerHeight * .9
+    const progress = clamp((start - (card.top + card.height / 2)) / (window.innerHeight * .6))
+    object.style.rotate = `${progress * 360}deg`
+  })
   if (progress) {
     const max = document.documentElement.scrollHeight - window.innerHeight
     progress.style.transform = `scaleX(${max > 0 ? window.scrollY / max : 0})`
@@ -586,15 +618,6 @@ const renderScroll = () => {
     setFillProgress(selfIntroductionTitle, fillProgress)
     selfIntroduction.style.setProperty('--profile-flower-rotation', `${reduceMotion.matches ? 0 : fillProgress * 540}deg`)
   }
-  if (skillScroll && skillPin && skillArtwork && skillFrame) {
-    const travel = Number(skillScroll.dataset.travel ?? 0)
-    const range = Math.max(1, skillScroll.offsetHeight - skillArtwork.clientHeight)
-    const startOffset = Number.parseFloat(getComputedStyle(skillPin).top) || 0
-    const scrollProgress = reduceMotion.matches || travel === 0
-      ? 0
-      : clamp((startOffset - skillScroll.getBoundingClientRect().top) / range)
-    skillFrame.style.setProperty('--skill-x', `${-travel * scrollProgress}px`)
-  }
 }
 
 const requestRender = () => {
@@ -609,6 +632,7 @@ updateSkillSize()
 renderScroll()
 
 const opening = document.querySelector('.hero')
+const openingInner = opening?.querySelector('.hero-inner')
 const openingTitle = opening?.querySelector('.kinetic-title')
 const openingObject = openingTitle?.querySelector('.hero-object')
 const openingText = openingTitle?.querySelector('.hero-title-text')
@@ -633,7 +657,7 @@ const renderOpeningCopy = (progress) => {
 let openingFrame = 0
 const renderOpening = () => {
  openingFrame = 0
- if (!opening || !openingTitle || !openingObject) return
+ if (!opening || !openingInner || !openingTitle || !openingObject) return
  const letters = [...openingTitle.querySelectorAll('i')]
  if (openingMotion.matches) {
   renderOpeningCopy(1)
@@ -643,7 +667,9 @@ const renderOpening = () => {
   letters.forEach(letter => { letter.style.transform = '' })
   return
  }
- const p = Math.max(0, Math.min(1, -opening.getBoundingClientRect().top / Math.max(1, opening.offsetHeight - innerHeight)))
+ const stickyInset = Number.parseFloat(getComputedStyle(openingInner).top) || 0
+ const scrollRange = opening.offsetHeight - openingInner.offsetHeight
+ const p = clamp((stickyInset - opening.getBoundingClientRect().top) / Math.max(1, scrollRange))
  renderOpeningCopy(p)
  const travel = Math.max(0, openingTitle.scrollWidth - opening.clientWidth * .9)
  const horizontalProgress = Math.min(1, p / .75)
@@ -751,7 +777,7 @@ if (capabilitiesSection && capabilitiesInner && capabilitiesCards.length) {
    card.style.zIndex = String(capabilitiesCards.length - index)
    card.style.opacity = String(1 - reveal)
    const spin = clamp((p - .35 - index * .036) / .3)
-   object.style.transform = 'rotate(' + (spin * 90) + 'deg)'
+   object.style.transform = 'rotate(' + (spin * 360) + 'deg)'
   })
   if (heading) heading.style.opacity = String(1 - reveal)
   const wipeRect = wipe.getBoundingClientRect()
